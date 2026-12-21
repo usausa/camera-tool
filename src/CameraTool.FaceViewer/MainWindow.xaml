@@ -99,9 +99,9 @@
                 <controls:VideoView Source="{Binding Frames}"
                                     UpdateMode="{Binding SelectedUpdateMode}" />
                 <controls:AreaOverlay Source="{Binding Area}"
-                                      IsEditing="{Binding IsAreaEditing}"
                                       FrameWidth="{Binding FrameWidth}"
-                                      FrameHeight="{Binding FrameHeight}" />
+                                      FrameHeight="{Binding FrameHeight}"
+                                      IsEditing="{Binding IsAreaEditing}" />
                 <controls:MotionOverlay Source="{Binding Motion}" />
                 <controls:ObjectBoxOverlay Source="{Binding ObjectDetection}" />
                 <controls:FaceBoxOverlay Source="{Binding FaceDetection}" />
@@ -118,13 +118,13 @@
                            Text="Camera" />
                 <ComboBox Style="{StaticResource PanelComboBox}"
                           ItemsSource="{Binding Devices}"
+                          SelectedItem="{Binding SelectedDevice}"
                           IsEnabled="{Binding IsRunning, Converter={StaticResource ReverseConverter}}"
-                          DisplayMemberPath="Name"
-                          SelectedItem="{Binding SelectedDevice}" />
+                          DisplayMemberPath="Name" />
                 <ComboBox Style="{StaticResource PanelComboBox}"
                           ItemsSource="{Binding Formats}"
-                          IsEnabled="{Binding IsRunning, Converter={StaticResource ReverseConverter}}"
-                          SelectedItem="{Binding SelectedFormat}" />
+                          SelectedItem="{Binding SelectedFormat}"
+                          IsEnabled="{Binding IsRunning, Converter={StaticResource ReverseConverter}}" />
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -133,15 +133,15 @@
                     </Grid.ColumnDefinitions>
                     <ComboBox Grid.Column="0"
                               Style="{StaticResource PanelComboBox}"
-                              ToolTip="Conversion"
                               ItemsSource="{Binding Conversions}"
+                              SelectedItem="{Binding SelectedConversion}"
                               IsEnabled="{Binding IsRunning, Converter={StaticResource ReverseConverter}}"
-                              SelectedItem="{Binding SelectedConversion}" />
+                              ToolTip="Conversion" />
                     <ComboBox Grid.Column="2"
                               Style="{StaticResource PanelComboBox}"
-                              ToolTip="Display update"
                               ItemsSource="{Binding UpdateModes}"
-                              SelectedItem="{Binding SelectedUpdateMode}" />
+                              SelectedItem="{Binding SelectedUpdateMode}"
+                              ToolTip="Display update" />
                 </Grid>
                 <StackPanel Orientation="Horizontal">
                     <Button Style="{StaticResource PanelButton}"
@@ -173,24 +173,24 @@
                     </Grid.RowDefinitions>
 
                     <CheckBox Grid.Row="0" Grid.Column="0"
-                              Content="Face detection"
-                              IsChecked="{Binding IsDetectionEnabled}" />
+                              IsChecked="{Binding IsDetectionEnabled}"
+                              Content="Face detection" />
                     <CheckBox Grid.Row="0" Grid.Column="1"
-                              Content="Object detection"
-                              IsChecked="{Binding IsObjectDetectionEnabled}" />
+                              IsChecked="{Binding IsObjectDetectionEnabled}"
+                              Content="Object detection" />
                     <CheckBox Grid.Row="1" Grid.Column="0"
-                              Content="Motion detection"
-                              IsChecked="{Binding IsMotionEnabled}" />
+                              IsChecked="{Binding IsMotionEnabled}"
+                              Content="Motion detection" />
                     <!-- Option of the motion detection -->
                     <CheckBox Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
                               Margin="28,0,0,0"
-                              Content="Detect only on motion"
                               IsEnabled="{Binding IsMotionEnabled}"
-                              IsChecked="{Binding IsMotionGateEnabled}" />
+                              IsChecked="{Binding IsMotionGateEnabled}"
+                              Content="Detect only on motion" />
                     <CheckBox Grid.Row="3" Grid.Column="0"
-                              Content="Edit area"
                               IsEnabled="{Binding IsRunning}"
-                              IsChecked="{Binding IsAreaEditing}" />
+                              IsChecked="{Binding IsAreaEditing}"
+                              Content="Edit area" />
                     <Button Grid.Row="3" Grid.Column="1"
                             Style="{StaticResource PanelButton}"
                             Command="{Binding ResetAreaCommand}"
