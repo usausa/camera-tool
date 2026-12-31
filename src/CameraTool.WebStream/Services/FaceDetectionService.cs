@@ -50,7 +50,7 @@ public sealed class FaceDetectionService : IHostedService, IDisposable, IDetecti
         this.settings = settings;
         this.source = source;
         this.hubs = hubs;
-        worker = new DetectionWorker<FaceBox>("Face detection", MaxFaces, TimeSpan.Zero, gate.IsIdle, Load, () => area.Current)
+        worker = new DetectionWorker<FaceBox>("Face detection", MaxFaces, TimeSpan.Zero, gate.IsIdle, Load, () => area.Current, log.ErrorFaceDetectionFailed)
         {
             IsEnabled = settings.Enable
         };
@@ -128,7 +128,14 @@ public sealed class FaceDetectionService : IHostedService, IDisposable, IDetecti
         }
 
         var frame = e.Frame;
-        var prepared = DetectionInput.TryPrepare(frame, detector.Input, detector.InputWidth, detector.InputHeight, FaceDetector.Normalization);
-        worker.EndPrepare(prepared, frame.Sequence, frame.Width, frame.Height);
+        var prepared = false;
+        try
+        {
+            prepared = DetectionInput.TryPrepare(frame, detector.Input, detector.InputWidth, detector.InputHeight, FaceDetector.Normalization);
+        }
+        finally
+        {
+            worker.EndPrepare(prepared, frame.Sequence, frame.Width, frame.Height);
+        }
     }
 }

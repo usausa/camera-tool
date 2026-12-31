@@ -63,6 +63,12 @@ public static class StreamEndpoints
 
         var log = loggerFactory.CreateLogger(typeof(StreamEndpoints));
         var connection = context.Connection;
+        if (!IsSameOrigin(context.Request))
+        {
+            log.WarnClientRejected(type, connection.RemoteIpAddress, connection.RemotePort, context.Request.Headers.Origin);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
@@ -117,6 +123,12 @@ public static class StreamEndpoints
                 await stopping.CancelAsync();
             }
         }
+    }
+
+    private static bool IsSameOrigin(HttpRequest request)
+    {
+        var origin = request.Headers.Origin;
+        return (origin.Count == 0) || String.Equals(origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase);
     }
 
     // H.264 frames wait for a key frame (requested from the encoder) at the start and after a skipped frame

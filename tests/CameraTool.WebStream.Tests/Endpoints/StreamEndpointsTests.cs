@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 using CameraTool.WebStream.Components;
 using CameraTool.WebStream.Services;
@@ -159,6 +160,65 @@ public sealed class StreamEndpointsTests
         });
 
     //--------------------------------------------------------------------------------
+    // Origin and host
+    //--------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("/ws")]
+    [InlineData("/ws-h264")]
+    public Task WebSocketAcceptsOwnOrigin(string path) =>
+        StreamTestServer.RunAsync(null, async (server, cancellationToken) =>
+        {
+            // Arrange
+            using var socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("Origin", server.BaseAddress.GetLeftPart(UriPartial.Authority));
+
+            // Act
+            await socket.ConnectAsync(server.GetWebSocketUri(path), cancellationToken).ConfigureAwait(true);
+
+            // Assert
+            Assert.Equal(WebSocketState.Open, socket.State);
+        });
+
+    [Theory]
+    [InlineData("/ws", "http://example.com")]
+    [InlineData("/ws", "http://127.0.0.1")]
+    [InlineData("/ws", "null")]
+    [InlineData("/ws-h264", "http://example.com")]
+    public Task WebSocketRejectsOtherOrigin(string path, string origin) =>
+        StreamTestServer.RunAsync(null, async (server, cancellationToken) =>
+        {
+            // Arrange
+            using var socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("Origin", origin);
+            socket.Options.CollectHttpResponseDetails = true;
+
+            // Act
+            await Assert.ThrowsAsync<WebSocketException>(() => socket.ConnectAsync(server.GetWebSocketUri(path), cancellationToken)).ConfigureAwait(true);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.Forbidden, socket.HttpStatusCode);
+        });
+
+    [Theory]
+    [InlineData("localhost", HttpStatusCode.OK)]
+    [InlineData("127.0.0.1", HttpStatusCode.OK)]
+    [InlineData("example.com", HttpStatusCode.BadRequest)]
+    public Task RequestOfOtherHostIsRejected(string host, HttpStatusCode expected) =>
+        StreamTestServer.RunAsync(ReadAllowedHosts(), async (server, cancellationToken) =>
+        {
+            // Arrange
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/area", UriKind.Relative));
+            request.Headers.Host = host;
+
+            // Act
+            using var response = await server.Client.SendAsync(request, cancellationToken).ConfigureAwait(true);
+
+            // Assert
+            Assert.Equal(expected, response.StatusCode);
+        });
+
+    //--------------------------------------------------------------------------------
     // MJPEG
     //--------------------------------------------------------------------------------
 
@@ -224,6 +284,13 @@ public sealed class StreamEndpointsTests
     //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
+
+    private static Dictionary<string, string?> ReadAllowedHosts()
+    {
+        using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
+        using var document = JsonDocument.Parse(stream);
+        return new Dictionary<string, string?> { ["AllowedHosts"] = document.RootElement.GetProperty("AllowedHosts").GetString() };
+    }
 
     private static async Task<byte[]> ReceiveAsync(ClientWebSocket socket, CancellationToken cancellationToken)
     {

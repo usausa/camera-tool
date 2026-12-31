@@ -100,6 +100,8 @@ public sealed unsafe class H264Encoder : IDisposable
     // HRESULT of the failure
     public int FaultCode => Volatile.Read(ref faultCode);
 
+    public Exception? FaultException { get; private set; }
+
     public H264Encoder(H264EncoderOptions options, H264OutputCallback callback)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Width);
@@ -216,9 +218,9 @@ public sealed unsafe class H264Encoder : IDisposable
             }
 
             Submit(slot, timestamp);
+            inputArrived.Set();
         }
 
-        inputArrived.Set();
         return true;
     }
 
@@ -252,9 +254,9 @@ public sealed unsafe class H264Encoder : IDisposable
             }
 
             Submit(slot, timestamp);
+            inputArrived.Set();
         }
 
-        inputArrived.Set();
         return true;
     }
 
@@ -327,18 +329,25 @@ public sealed unsafe class H264Encoder : IDisposable
 
     private void Run()
     {
-        var initialized = MediaFoundation.CoInitializeEx(IntPtr.Zero, MediaFoundation.CoInitMultithreaded) >= 0;
-        var startup = MediaFoundation.MFStartup(MediaFoundation.Version, MediaFoundation.StartupLite) >= 0;
+        var initialized = false;
+        var startup = false;
         try
         {
             try
             {
+                initialized = MediaFoundation.CoInitializeEx(IntPtr.Zero, MediaFoundation.CoInitMultithreaded) >= 0;
+                startup = MediaFoundation.MFStartup(MediaFoundation.Version, MediaFoundation.StartupLite) >= 0;
                 if (!startup)
                 {
                     throw new InvalidOperationException("Media Foundation is not available.");
                 }
 
                 Initialize();
+            }
+            catch (DllNotFoundException ex)
+            {
+                failure = new InvalidOperationException("Media Foundation is not available.", ex);
+                return;
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
@@ -350,14 +359,24 @@ public sealed unsafe class H264Encoder : IDisposable
                 started.Set();
             }
 
-            if (isAsync)
+#pragma warning disable CA1031
+            try
             {
-                RunAsync();
+                if (isAsync)
+                {
+                    RunAsync();
+                }
+                else
+                {
+                    RunSync();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                RunSync();
+                FaultException = ex;
+                Fault(ex.HResult < 0 ? ex.HResult : UnspecifiedError);
             }
+#pragma warning restore CA1031
         }
         finally
         {

@@ -51,19 +51,11 @@ internal sealed class TestCapture : IVideoCapture
 
     public event EventHandler<FrameCapturedEventArgs>? FrameCaptured;
 
-    // The test camera does not fail
-    public event EventHandler<VideoCaptureFailedEventArgs>? Failed
-    {
-        add
-        {
-        }
-
-        remove
-        {
-        }
-    }
+    public event EventHandler<VideoCaptureFailedEventArgs>? Failed;
 
     public VideoPixelFormat OutputPixelFormat => format.PixelFormat;
+
+    public bool IsDisposed => Volatile.Read(ref disposed) != 0;
 
     public void Dispose()
     {
@@ -105,6 +97,8 @@ internal sealed class TestCapture : IVideoCapture
         thread.Start();
         return Task.CompletedTask;
     }
+
+    public void Fail(string message) => Failed?.Invoke(this, new VideoCaptureFailedEventArgs(message, 0x80070490));
 
     private void Run()
     {

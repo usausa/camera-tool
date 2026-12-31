@@ -1,5 +1,6 @@
 namespace CameraTool.Vision;
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 public sealed class DetectionWorkerTests
@@ -210,6 +211,65 @@ public sealed class DetectionWorkerTests
     }
 
     //--------------------------------------------------------------------------------
+    // Failure
+    //--------------------------------------------------------------------------------
+
+    [Fact]
+    public void DetectFailureIsReportedAndDetectionContinues()
+    {
+        // Arrange
+        using var detector = new FakeDetector(LeftBox) { Failures = 2 };
+        var errors = new ConcurrentQueue<Exception>();
+        using var worker = CreateWorker(detector, TimeSpan.Zero, error: errors.Enqueue);
+        var events = 0;
+        worker.Detected += (_, _) => Interlocked.Increment(ref events);
+        worker.IsEnabled = true;
+        worker.Start();
+
+        // Act
+        for (var i = 1; i <= 3; i++)
+        {
+            PassInput(worker, i);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref events) == 1, Timeout));
+        var info = worker.CopyResults(new FaceBox[4]);
+
+        // Assert
+        Assert.Equal("Detection failed.", Assert.Single(errors).Message);
+        Assert.Equal(new DetectionInfo(3, 640, 480, 1), info);
+    }
+
+    [Fact]
+    public void SubscriberFailureIsReportedAndDetectionContinues()
+    {
+        // Arrange
+        using var detector = new FakeDetector(LeftBox);
+        var errors = new ConcurrentQueue<Exception>();
+        using var worker = CreateWorker(detector, TimeSpan.Zero, error: errors.Enqueue);
+        var events = 0;
+        worker.Detected += (_, _) =>
+        {
+            if (Interlocked.Increment(ref events) == 1)
+            {
+                throw new InvalidOperationException("Subscriber failed.");
+            }
+        };
+        worker.IsEnabled = true;
+        worker.Start();
+
+        // Act
+        for (var i = 1; i <= 2; i++)
+        {
+            PassInput(worker, i);
+        }
+
+        // Assert
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref events) == 2, Timeout));
+        Assert.Equal("Subscriber failed.", Assert.Single(errors).Message);
+    }
+
+    //--------------------------------------------------------------------------------
     // Load
     //--------------------------------------------------------------------------------
 
@@ -223,7 +283,7 @@ public sealed class DetectionWorkerTests
         {
             Interlocked.Increment(ref loads);
             return detector;
-        }, static () => DetectionArea.Full);
+        }, static () => DetectionArea.Full, static _ => { });
         worker.Start();
 
         // Act
@@ -249,7 +309,7 @@ public sealed class DetectionWorkerTests
         {
             Interlocked.Increment(ref loads);
             return null;
-        }, static () => DetectionArea.Full);
+        }, static () => DetectionArea.Full, static _ => { });
         worker.IsEnabled = true;
         worker.Start();
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref loads) == 1, Timeout));
@@ -288,10 +348,16 @@ public sealed class DetectionWorkerTests
     // Helper
     //--------------------------------------------------------------------------------
 
-    private static DetectionWorker<FaceBox> CreateWorker(FakeDetector detector, TimeSpan interval, DetectionArea? area = null, Func<long, bool>? skip = null)
+    private static DetectionWorker<FaceBox> CreateWorker(FakeDetector detector, TimeSpan interval, DetectionArea? area = null, Func<long, bool>? skip = null, Action<Exception>? error = null)
     {
         var current = area ?? DetectionArea.Full;
-        return new DetectionWorker<FaceBox>("Test", 4, interval, skip ?? (static _ => false), () => detector, () => current);
+        return new DetectionWorker<FaceBox>("Test", 4, interval, skip ?? (static _ => false), () => detector, () => current, error ?? (static _ => { }));
+    }
+
+    private static void PassInput(DetectionWorker<FaceBox> worker, long sequence)
+    {
+        Assert.True(SpinWait.SpinUntil(() => worker.TryBeginPrepare() is not null, Timeout));
+        worker.EndPrepare(true, sequence, 640, 480);
     }
 
     // Returns the same boxes for any input
@@ -303,6 +369,8 @@ public sealed class DetectionWorkerTests
 
         private readonly ManualResetEventSlim unblocked = new(false);
 
+        private int calls;
+
         public FakeDetector(params FaceBox[] boxes)
         {
             this.boxes = boxes;
@@ -310,6 +378,8 @@ public sealed class DetectionWorkerTests
 
         // Detect waits for Unblock
         public bool IsBlocking { get; init; }
+
+        public int Failures { get; init; }
 
         public bool IsDisposed { get; private set; }
 
@@ -332,6 +402,12 @@ public sealed class DetectionWorkerTests
             if (IsBlocking)
             {
                 unblocked.Wait(Timeout);
+            }
+
+            calls++;
+            if (calls <= Failures)
+            {
+                throw new InvalidOperationException("Detection failed.");
             }
 
             boxes.CopyTo(results);

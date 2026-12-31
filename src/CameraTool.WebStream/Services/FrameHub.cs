@@ -207,6 +207,10 @@ public sealed class FrameSubscription : IValueTaskSource<EncodedFrame>, IDisposa
     {
         source.Reset();
         IsWaiting = true;
+        if (cancellationToken.IsCancellationRequested)
+        {
+            Fail(new OperationCanceledException(cancellationToken));
+        }
     }
 
     internal void Deliver(EncodedFrame frame)

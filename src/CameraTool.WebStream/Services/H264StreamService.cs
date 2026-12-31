@@ -414,7 +414,7 @@ public sealed class H264StreamService : IHostedService, IDisposable
         if (current.IsFaulted)
         {
             // Released, and created again after the retry interval
-            log.ErrorH264EncoderFailed(current.Name, current.FaultCode);
+            log.ErrorH264EncoderFailed(current.FaultException, current.Name, current.FaultCode);
             SetFailed(encoderFormat, String.Create(CultureInfo.InvariantCulture, $"H.264 encoder failed. code=[0x{current.FaultCode:X8}]"));
             Replace(default);
             return;

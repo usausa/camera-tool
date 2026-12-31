@@ -69,7 +69,8 @@ public static class DetectionAreaFile
     // Throws IOException or UnauthorizedAccessException when the file cannot be written.
     public static void Write(string path, DetectionArea area)
     {
-        if (Path.GetDirectoryName(path) is { } directory)
+        var directory = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
         }

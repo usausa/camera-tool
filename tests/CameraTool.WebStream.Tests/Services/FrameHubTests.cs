@@ -181,6 +181,22 @@ public sealed class FrameHubTests
     }
 
     [Fact]
+    public async Task CancelBeforeWaitStartsEndsWait()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        using var subscription = hub.Subscribe(cancellation.Token);
+        await cancellation.CancelAsync().ConfigureAwait(true);
+
+        // Act
+        var acquired = hub.TryAcquireOrWait(subscription, out _);
+
+        // Assert
+        Assert.False(acquired);
+        Assert.False(subscription.IsWaiting);
+    }
+
+    [Fact]
     public void DisposeUnsubscribes()
     {
         // Arrange

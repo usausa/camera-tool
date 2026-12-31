@@ -44,6 +44,27 @@ public sealed class DetectionAreaFileTests : IDisposable
     }
 
     [Fact]
+    public void FileNameWithoutFolderIsWritten()
+    {
+        // Arrange
+        var name = $"{Guid.NewGuid():N}.json";
+
+        try
+        {
+            // Act
+            DetectionAreaFile.Write(name, DetectionArea.Full);
+            var result = DetectionAreaFile.Read(name, out _);
+
+            // Assert
+            Assert.Equal(DetectionAreaFileResult.Loaded, result);
+        }
+        finally
+        {
+            File.Delete(name);
+        }
+    }
+
+    [Fact]
     public void EditedFileIsRead()
     {
         // Arrange (a comment and a trailing comma, as in a file edited by hand)

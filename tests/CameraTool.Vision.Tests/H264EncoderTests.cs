@@ -60,6 +60,23 @@ public sealed class H264EncoderTests
     }
 
     [Fact]
+    public void CallbackExceptionIsReportedAsFault()
+    {
+        // Arrange
+        var exception = new InvalidOperationException("Callback failed.");
+        using var encoder = new H264Encoder(new H264EncoderOptions { Width = Width, Height = Height, PreferHardware = false }, (_, _, _) => throw exception);
+
+        // Act
+        EncodeNv12(encoder, 0, FrameDuration);
+
+        // Assert
+        Assert.True(WaitForFault(encoder));
+        Assert.Same(exception, encoder.FaultException);
+        Assert.Equal(exception.HResult, encoder.FaultCode);
+        Assert.False(EncodeNv12(encoder, 1, FrameDuration * 2));
+    }
+
+    [Fact]
     public void ThrowsWhenFrameSizeIsOdd() =>
         Assert.Throws<ArgumentException>(() => new H264Encoder(new H264EncoderOptions { Width = 321, Height = 240 }, static (_, _, _) => { }));
 
@@ -94,6 +111,8 @@ public sealed class H264EncoderTests
     //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
+
+    private static bool WaitForFault(H264Encoder encoder) => SpinWait.SpinUntil(() => encoder.IsFaulted, OutputTimeout);
 
     // One frame at a time: the encoders output the frame for each input in the low latency mode.
     // encodeFrame: passes the frame of the index with the timestamp

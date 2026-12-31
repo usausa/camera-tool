@@ -28,9 +28,9 @@ public sealed class UpdateRequest
     // Any thread
     public void Request()
     {
-        if (Interlocked.Exchange(ref pending, 1) == 0)
+        if ((Interlocked.Exchange(ref pending, 1) == 0) && !window.Post(id))
         {
-            window.Post(id);
+            Volatile.Write(ref pending, 0);
         }
     }
 
@@ -85,8 +85,8 @@ internal sealed partial class MessageWindow : IDisposable
         return requests.Count - 1;
     }
 
-    // Fails only after the window is destroyed at the shutdown
-    public void Post(int id) => PostMessage(handle, RunMessage, id, IntPtr.Zero);
+    // Fails when the message queue is full, and after the window is destroyed at the shutdown
+    public bool Post(int id) => PostMessage(handle, RunMessage, id, IntPtr.Zero);
 
     private IntPtr OnMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {

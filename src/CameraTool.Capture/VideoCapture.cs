@@ -17,7 +17,7 @@ public sealed class VideoCapture : IVideoCapture
 
     private FrameArrivedSubscription? frameArrived;
 
-    private int processing;
+    private int handlerThreadId;
 
     private long sequence;
 
@@ -43,7 +43,14 @@ public sealed class VideoCapture : IVideoCapture
         DeviceId = deviceId;
     }
 
-    public void Dispose() => CloseAsync().GetAwaiter().GetResult();
+    public void Dispose()
+    {
+        var task = CloseAsync();
+        if (Volatile.Read(ref handlerThreadId) != Environment.CurrentManagedThreadId)
+        {
+            task.GetAwaiter().GetResult();
+        }
+    }
 
     public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
 
@@ -121,33 +128,44 @@ public sealed class VideoCapture : IVideoCapture
             return;
         }
 
-        await reader.StopAsync().AsTask().ConfigureAwait(false);
-        IsCapturing = false;
-
-        // Wait for the running handler
-        while (Volatile.Read(ref processing) != 0)
+        try
         {
-            await Task.Delay(StopWaitInterval).ConfigureAwait(false);
+            await reader.StopAsync().AsTask().ConfigureAwait(false);
+        }
+        finally
+        {
+            IsCapturing = false;
+
+            // Wait for the running handler
+            while (Volatile.Read(ref handlerThreadId) != 0)
+            {
+                await Task.Delay(StopWaitInterval).ConfigureAwait(false);
+            }
         }
     }
 
     public async Task CloseAsync()
     {
-        await StopAsync().ConfigureAwait(false);
-
-        if (frameReader is not null)
+        try
         {
-            frameArrived?.Dispose();
-            frameArrived = null;
-            frameReader.Dispose();
-            frameReader = null;
+            await StopAsync().ConfigureAwait(false);
         }
-
-        if (mediaCapture is not null)
+        finally
         {
-            mediaCapture.Failed -= OnFailed;
-            mediaCapture.Dispose();
-            mediaCapture = null;
+            if (frameReader is not null)
+            {
+                frameArrived?.Dispose();
+                frameArrived = null;
+                frameReader.Dispose();
+                frameReader = null;
+            }
+
+            if (mediaCapture is not null)
+            {
+                mediaCapture.Failed -= OnFailed;
+                mediaCapture.Dispose();
+                mediaCapture = null;
+            }
         }
     }
 
@@ -155,7 +173,7 @@ public sealed class VideoCapture : IVideoCapture
     private void OnFrameArrived(IntPtr reader)
     {
         // Realtime mode: skip if the previous frame is still being processed
-        if (Interlocked.Exchange(ref processing, 1) != 0)
+        if (Interlocked.CompareExchange(ref handlerThreadId, Environment.CurrentManagedThreadId, 0) != 0)
         {
             return;
         }
@@ -186,7 +204,7 @@ public sealed class VideoCapture : IVideoCapture
         finally
         {
             frameEventArgs.Frame = default;
-            Volatile.Write(ref processing, 0);
+            Volatile.Write(ref handlerThreadId, 0);
         }
     }
 

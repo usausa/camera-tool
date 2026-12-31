@@ -214,6 +214,7 @@ public sealed partial class MainWindowViewModel : ExtendViewModelBase
         {
             Formats = x?.Formats ?? [];
             SelectedFormat = x is null ? null : videoSource.FindPreferredFormat(x);
+            ErrorMessage = x?.ErrorMessage ?? videoSource.ErrorMessage;
         });
         SubscribeIsDetectionEnabled(x => faceDetection.IsEnabled = x);
         SubscribeIsMotionEnabled(x => motion.IsEnabled = x);
@@ -273,7 +274,9 @@ public sealed partial class MainWindowViewModel : ExtendViewModelBase
             Devices = videoSource.Devices;
         }
 
-        var device = Devices.FirstOrDefault(x => x.Id == deviceId) ?? (Devices.Count > 0 ? Devices[0] : null);
+        var device = Devices.FirstOrDefault(x => x.Id == deviceId) ??
+                     Devices.FirstOrDefault(static x => x.ErrorMessage is null) ??
+                     (Devices.Count > 0 ? Devices[0] : null);
         if (!ReferenceEquals(device, SelectedDevice))
         {
             SelectedDevice = device;
@@ -298,7 +301,7 @@ public sealed partial class MainWindowViewModel : ExtendViewModelBase
         }
 
         IsRunning = videoSource.IsRunning;
-        ErrorMessage = videoSource.ErrorMessage;
+        ErrorMessage = SelectedDevice?.ErrorMessage ?? videoSource.ErrorMessage;
     }
 
     //--------------------------------------------------------------------------------

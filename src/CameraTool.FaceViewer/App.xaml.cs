@@ -80,12 +80,22 @@ public sealed partial class App
     // ReSharper disable once AsyncVoidEventHandlerMethod
     protected override async void OnStartup(StartupEventArgs e)
     {
-        var mainWindow = host.Services.GetRequiredService<MainWindow>();
-        mainWindow.Closed += OnMainWindowClosed;
-        MainWindow = mainWindow;
-        mainWindow.Show();
+#pragma warning disable CA1031
+        try
+        {
+            var mainWindow = host.Services.GetRequiredService<MainWindow>();
+            mainWindow.Closed += OnMainWindowClosed;
+            MainWindow = mainWindow;
+            mainWindow.Show();
 
-        await host.StartAsync().ConfigureAwait(true);
+            await host.StartAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            Shutdown(1);
+        }
+#pragma warning restore CA1031
     }
 
     // ReSharper disable once AsyncVoidEventHandlerMethod
@@ -94,6 +104,10 @@ public sealed partial class App
         try
         {
             await host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException ex)
+        {
+            log.WarnStopTimeout(ex);
         }
         finally
         {

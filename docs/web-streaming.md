@@ -5,6 +5,7 @@ WebStream(`src/CameraTool.WebStream`)は、カメラ映像を ASP.NET Core か�
 - `http://localhost:5080` で待ち受ける。ブラウザーで開くとビューアーが出る
 - ⚠️ ローカル専用で認証はない
 - ⚠️ FaceViewer とはカメラを同時に使えない(どちらも排他で開く)
+- カメラが見つからない、開けない、途中で失敗した(USB を抜いたなど)ときは、5秒ごとに開き直す
 - パスとメッセージの形式は [Web API](web-api.md)、H.264 は [H.264 配信](h264-streaming.md)、設定は [使い方](usage.md)
 
 ## 🔄 処理の流れ

@@ -52,7 +52,7 @@ public sealed class ObjectDetectionService : IHostedService, IDisposable, IDetec
         this.log = log;
         this.settings = settings;
         this.videoSource = videoSource;
-        worker = new DetectionWorker<ObjectBox>("Object detection", MaxObjects, TimeSpan.FromMilliseconds(settings.Interval), gate.IsIdle, Load, () => area.Current)
+        worker = new DetectionWorker<ObjectBox>("Object detection", MaxObjects, TimeSpan.FromMilliseconds(settings.Interval), gate.IsIdle, Load, () => area.Current, log.ErrorObjectDetectionFailed)
         {
             IsEnabled = settings.Enable
         };
@@ -145,7 +145,14 @@ public sealed class ObjectDetectionService : IHostedService, IDisposable, IDetec
         }
 
         var frame = e.Frame;
-        var prepared = DetectionInput.TryPrepare(frame, detector.Input, detector.InputWidth, detector.InputHeight, ObjectDetector.Normalization);
-        worker.EndPrepare(prepared, frame.Sequence, frame.Width, frame.Height);
+        var prepared = false;
+        try
+        {
+            prepared = DetectionInput.TryPrepare(frame, detector.Input, detector.InputWidth, detector.InputHeight, ObjectDetector.Normalization);
+        }
+        finally
+        {
+            worker.EndPrepare(prepared, frame.Sequence, frame.Width, frame.Height);
+        }
     }
 }

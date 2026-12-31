@@ -29,6 +29,8 @@ public sealed class DetectionWorker<TBox> : IDisposable
 
     private readonly Func<DetectionArea> area;
 
+    private readonly Action<Exception> error;
+
     private readonly AutoResetEvent signal = new(false);
 
     private readonly Lock resultSync = new();
@@ -107,14 +109,16 @@ public sealed class DetectionWorker<TBox> : IDisposable
 
     // name: of the thread, capacity: maximum number of the results, interval: minimum time between the inputs,
     // skip: true when no input is prepared for the frame, given the Stopwatch timestamp of the last prepared input (for example while there is no motion),
-    // load: creates the detector on the detection thread (null when it fails), area: the current detection area
-    public DetectionWorker(string name, int capacity, TimeSpan interval, Func<long, bool> skip, Func<IDetector<TBox>?> load, Func<DetectionArea> area)
+    // load: creates the detector on the detection thread (null when it fails), area: the current detection area,
+    // error: given the exception on the detection thread when a detection fails (once until a detection succeeds)
+    public DetectionWorker(string name, int capacity, TimeSpan interval, Func<long, bool> skip, Func<IDetector<TBox>?> load, Func<DetectionArea> area, Action<Exception> error)
     {
         this.name = name;
         this.interval = interval;
         this.skip = skip;
         this.load = load;
         this.area = area;
+        this.error = error;
         workResults = new TBox[capacity];
         results = new TBox[capacity];
     }
@@ -203,6 +207,7 @@ public sealed class DetectionWorker<TBox> : IDisposable
     {
         IDetector<TBox>? current = null;
         var loaded = false;
+        var failed = false;
         while (true)
         {
             signal.WaitOne();
@@ -211,38 +216,60 @@ public sealed class DetectionWorker<TBox> : IDisposable
                 break;
             }
 
-            if (current is null)
+#pragma warning disable CA1031
+            try
             {
-                // Not retried after a failure
-                if (enabled && !loaded)
+                if (current is null)
                 {
-                    loaded = true;
-                    current = load();
-                    // Owned by the worker from here (disposed in Dispose)
-                    Volatile.Write(ref detector, current);
+                    // Not retried after a failure
+                    if (enabled && !loaded)
+                    {
+                        loaded = true;
+                        current = load();
+                        // Owned by the worker from here (disposed in Dispose)
+                        Volatile.Write(ref detector, current);
+                    }
                 }
-
-                continue;
+                else if (Volatile.Read(ref state) == StateReady)
+                {
+                    Detect(current);
+                    failed = false;
+                }
             }
-
-            // Ready until the results are published, so the capture thread prepares no input during the inference
-            if (Volatile.Read(ref state) != StateReady)
+            catch (Exception ex)
             {
-                continue;
+                if (!failed)
+                {
+                    failed = true;
+                    error(ex);
+                }
             }
+#pragma warning restore CA1031
+        }
+    }
 
+    // Ready until the results are published, so the capture thread prepares no input during the inference
+    private void Detect(IDetector<TBox> current)
+    {
+        bool published;
+        try
+        {
             var start = Stopwatch.GetTimestamp();
             var count = current.Detect(workResults);
             inferenceTime.Add(Stopwatch.GetElapsedTime(start));
             Interlocked.Increment(ref detectedFrames);
 
             count = area().Filter(workResults.AsSpan(0, count));
-            var published = Publish(enabled ? count : 0);
+            published = Publish(enabled ? count : 0);
+        }
+        finally
+        {
             Volatile.Write(ref state, StateIdle);
-            if (published)
-            {
-                Detected?.Invoke(this, EventArgs.Empty);
-            }
+        }
+
+        if (published)
+        {
+            Detected?.Invoke(this, EventArgs.Empty);
         }
     }
 

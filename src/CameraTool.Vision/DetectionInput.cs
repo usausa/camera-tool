@@ -1,7 +1,6 @@
-namespace CameraTool.FaceViewer.Services;
+namespace CameraTool.Vision;
 
 using CameraTool.Capture;
-using CameraTool.Vision;
 
 // Tensor input of a detector from a frame (resized, RGB, normalized), shared by the face and the object detection
 public static class DetectionInput

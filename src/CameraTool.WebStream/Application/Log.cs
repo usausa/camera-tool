@@ -35,6 +35,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera not found. name=[{name}]")]
     public static partial void WarnCameraNotFound(this ILogger logger, string name);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera not available. device=[{device}], message=[{message}]")]
+    public static partial void WarnCameraUnavailable(this ILogger logger, string device, string message);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera format not supported. device=[{device}], format=[{format}]")]
     public static partial void WarnCameraFormatNotFound(this ILogger logger, string device, string format);
 
@@ -53,10 +56,16 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Error, Message = "Camera failed. message=[{message}], code=[0x{code:X8}]")]
     public static partial void ErrorCameraFailed(this ILogger logger, string message, uint code);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Frame handler failed.")]
+    public static partial void ErrorFrameHandlerFailed(this ILogger logger, Exception ex);
+
     // Stream
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client connected. type=[{type}], address=[{address}], port=[{port}]")]
     public static partial void InfoClientConnected(this ILogger logger, string type, IPAddress? address, int port);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Client rejected. type=[{type}], address=[{address}], port=[{port}], origin=[{origin}]")]
+    public static partial void WarnClientRejected(this ILogger logger, string type, IPAddress? address, int port, string? origin);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client disconnected. type=[{type}], address=[{address}], port=[{port}], sent=[{sent}], skipped=[{skipped}]")]
     public static partial void InfoClientDisconnected(this ILogger logger, string type, IPAddress? address, int port, long sent, long skipped);
@@ -79,7 +88,7 @@ internal static partial class Log
     public static partial void InfoH264EncoderReleased(this ILogger logger, string name);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "H.264 encoder failed. name=[{name}], code=[0x{code:X8}]")]
-    public static partial void ErrorH264EncoderFailed(this ILogger logger, string name, int code);
+    public static partial void ErrorH264EncoderFailed(this ILogger logger, Exception? ex, string name, int code);
 
     // Detection
 
@@ -88,6 +97,9 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Face detector load failed. model=[{model}]")]
     public static partial void ErrorFaceDetectorLoadFailed(this ILogger logger, Exception ex, string model);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Face detection failed.")]
+    public static partial void ErrorFaceDetectionFailed(this ILogger logger, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Face detection changed. enabled=[{enabled}]")]
     public static partial void InfoFaceDetectionChanged(this ILogger logger, bool enabled);
@@ -100,6 +112,9 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Object detector load failed. model=[{model}]")]
     public static partial void ErrorObjectDetectorLoadFailed(this ILogger logger, Exception ex, string model);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Object detection failed.")]
+    public static partial void ErrorObjectDetectionFailed(this ILogger logger, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Object detection changed. enabled=[{enabled}]")]
     public static partial void InfoObjectDetectionChanged(this ILogger logger, bool enabled);

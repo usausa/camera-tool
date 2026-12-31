@@ -21,6 +21,8 @@ WebStream は `http://localhost:5080` で待ち受ける(⚠️ ローカル専�
 
 `H264:Enable` が `false` のときは、`/ws-h264` は 404 を返す。
 
+`/ws` と `/ws-h264` は、`Origin` が WebStream と違う接続に 403 を返す。`AllowedHosts` にないホスト名への要求は 400 になる。
+
 `/api/status` の `areaVersion` は、範囲が変わるたびに増える番号(サーバーを起動するたびに違う値から始まる)。ビューアーは番号が変わったら `GET /api/area` で取り直す。
 
 `/api/status` の顔検出と物体検知の値は、同じ形で `faces` と `objects` にまとまる: `enabled`、`error`(モデルを読めないとき)、`fps`(検出の回数)、`preprocessTime` / `inferenceTime`(`average` / `max`、ミリ秒)、`count`(直近の結果の数)。

@@ -1,7 +1,5 @@
 namespace CameraTool.WebStream.Services;
 
-using System.Runtime.InteropServices;
-
 using CameraTool.Capture;
 using CameraTool.Vision;
 using CameraTool.WebStream.Components;
@@ -11,21 +9,23 @@ public sealed class VideoSource : IHostedService, IDisposable
 {
     private const double FrameRateTolerance = 0.5;
 
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
+
     private readonly ILogger<VideoSource> log;
 
     private readonly CameraSettings settings;
 
     private readonly ICameraProvider cameras;
 
-    private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly CancellationTokenSource stopping = new();
 
     private readonly LatencyCounter captureLatency = new();
 
-    private IVideoCapture? capture;
-
-    private Task? startupTask;
+    private Task? captureTask;
 
     private long capturedFrames;
+
+    private bool handlerFailed;
 
     // Raised on the capture thread, the frame is valid only while the handler runs
     public event EventHandler<FrameCapturedEventArgs>? FrameCaptured;
@@ -49,9 +49,8 @@ public sealed class VideoSource : IHostedService, IDisposable
 
     public void Dispose()
     {
-        capture?.Dispose();
-        capture = null;
-        gate.Dispose();
+        stopping.Cancel();
+        stopping.Dispose();
     }
 
     //--------------------------------------------------------------------------------
@@ -60,58 +59,114 @@ public sealed class VideoSource : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        startupTask = StartupAsync();
+        captureTask = RunAsync(stopping.Token);
         return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (startupTask is not null)
+        await stopping.CancelAsync();
+        if (captureTask is not null)
         {
-            await startupTask;
+            await captureTask.WaitAsync(cancellationToken);
         }
-
-        await StopCaptureAsync();
     }
 
-    private async Task StartupAsync()
+    //--------------------------------------------------------------------------------
+    // Capture
+    //--------------------------------------------------------------------------------
+
+    private async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await CaptureAsync(cancellationToken);
+            await Task.Delay(RetryInterval, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task CaptureAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<VideoDevice> devices;
+#pragma warning disable CA1031
         try
         {
             devices = await cameras.GetDevicesAsync();
-            log.InfoCameraDevices(devices.Count);
         }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
-            log.ErrorCameraEnumerationFailed(ex);
-            ErrorMessage = ex.Message;
+            if (ChangeError(ex.Message))
+            {
+                log.ErrorCameraEnumerationFailed(ex);
+            }
+
             return;
+        }
+#pragma warning restore CA1031
+
+        if (ErrorMessage is null)
+        {
+            log.InfoCameraDevices(devices.Count);
         }
 
         var device = String.IsNullOrEmpty(settings.Name)
-            ? (devices.Count > 0 ? devices[0] : null)
+            ? (devices.FirstOrDefault(static x => x.ErrorMessage is null) ?? (devices.Count > 0 ? devices[0] : null))
             : devices.FirstOrDefault(x => String.Equals(x.Name, settings.Name, StringComparison.OrdinalIgnoreCase));
         if (device is null)
         {
-            log.WarnCameraNotFound(settings.Name);
-            ErrorMessage = "Camera not found.";
+            if (ChangeError("Camera not found."))
+            {
+                log.WarnCameraNotFound(settings.Name);
+            }
+
+            return;
+        }
+
+        if (device.ErrorMessage is not null)
+        {
+            if (ChangeError(device.ErrorMessage))
+            {
+                log.WarnCameraUnavailable(device.Name, device.ErrorMessage);
+            }
+
             return;
         }
 
         if (FindPreferredFormat(device) is not { } format)
         {
-            log.WarnCameraFormatNotFound(device.Name, String.Create(CultureInfo.InvariantCulture, $"{settings.Format} {settings.Width}x{settings.Height} {settings.Fps}fps"));
-            ErrorMessage = "Camera format not supported.";
+            if (ChangeError("Camera format not supported."))
+            {
+                log.WarnCameraFormatNotFound(device.Name, String.Create(CultureInfo.InvariantCulture, $"{settings.Format} {settings.Width}x{settings.Height} {settings.Fps}fps"));
+            }
+
             return;
         }
 
-        await StartCaptureAsync(device, format);
+#pragma warning disable CA1031
+        try
+        {
+            await CaptureAsync(device, format, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            if (ChangeError(ex.Message))
+            {
+                log.ErrorCameraStartFailed(ex, device.Name, format.ToString());
+            }
+        }
+#pragma warning restore CA1031
     }
 
-    //--------------------------------------------------------------------------------
-    // Control
-    //--------------------------------------------------------------------------------
+    private bool ChangeError(string message)
+    {
+        if (ErrorMessage == message)
+        {
+            return false;
+        }
+
+        ErrorMessage = message;
+        return true;
+    }
 
     private VideoFormat? FindPreferredFormat(VideoDevice device)
     {
@@ -129,66 +184,34 @@ public sealed class VideoSource : IHostedService, IDisposable
         return null;
     }
 
-    private async Task StartCaptureAsync(VideoDevice device, VideoFormat format)
+    private async Task CaptureAsync(VideoDevice device, VideoFormat format, CancellationToken cancellationToken)
     {
-        await gate.WaitAsync();
-        try
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Native output, converted by the consumer
+        await using (var video = cameras.CreateCapture(device.Id))
         {
-            // Native output, converted by the consumer
-            var video = cameras.CreateCapture(device.Id);
             video.FrameCaptured += OnFrameCaptured;
-            video.Failed += OnFailed;
-            try
+            video.Failed += (_, e) =>
             {
-                await video.OpenAsync(format);
-                await video.StartAsync();
-            }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                video.FrameCaptured -= OnFrameCaptured;
-                video.Failed -= OnFailed;
-                await video.DisposeAsync();
+                log.ErrorCameraFailed(e.Message, e.Code);
+                ErrorMessage = e.Message;
+                failed.TrySetResult();
+            };
+            await video.OpenAsync(format);
+            await video.StartAsync();
 
-                log.ErrorCameraStartFailed(ex, device.Name, format.ToString());
-                ErrorMessage = ex.Message;
-                return;
-            }
-
-            capture = video;
             Device = device;
             Format = format;
             IsRunning = true;
             ErrorMessage = null;
             log.InfoCameraStarted(device.Name, format.ToString(), video.OutputPixelFormat.ToString());
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
 
-    private async Task StopCaptureAsync()
-    {
-        await gate.WaitAsync();
-        try
-        {
-            if (capture is null)
-            {
-                return;
-            }
-
-            capture.FrameCaptured -= OnFrameCaptured;
-            capture.Failed -= OnFailed;
-            await capture.DisposeAsync();
-            capture = null;
+            await failed.Task.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             IsRunning = false;
+        }
 
-            log.InfoCameraStopped();
-        }
-        finally
-        {
-            gate.Release();
-        }
+        log.InfoCameraStopped();
     }
 
     //--------------------------------------------------------------------------------
@@ -207,13 +230,30 @@ public sealed class VideoSource : IHostedService, IDisposable
         captureLatency.Add(frame.ArrivalTime - frame.CaptureTime);
         Interlocked.Increment(ref capturedFrames);
 
-        FrameCaptured?.Invoke(this, e);
+        RaiseFrameCaptured(e);
     }
 
-    private void OnFailed(object? sender, VideoCaptureFailedEventArgs e)
+    private void RaiseFrameCaptured(FrameCapturedEventArgs e)
     {
-        log.ErrorCameraFailed(e.Message, e.Code);
-        ErrorMessage = e.Message;
-        _ = StopCaptureAsync();
+        var failed = false;
+        foreach (var handler in Delegate.EnumerateInvocationList(FrameCaptured))
+        {
+#pragma warning disable CA1031
+            try
+            {
+                handler(this, e);
+            }
+            catch (Exception ex)
+            {
+                failed = true;
+                if (!handlerFailed)
+                {
+                    log.ErrorFrameHandlerFailed(ex);
+                }
+            }
+#pragma warning restore CA1031
+        }
+
+        handlerFailed = failed;
     }
 }

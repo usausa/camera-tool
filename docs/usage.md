@@ -2,8 +2,9 @@
 
 ## 💻 動作環境
 
-- Windows 11、.NET 10 SDK
+- Windows 11(64 bit 専用)、.NET 11 SDK
 - USB カメラ。既定は `ELECOM 2MP Webcam` の YUY2 640x480 30fps
+- カラーと赤外線・深度を1つにまとめたカメラ(Windows Hello 対応の内蔵カメラなど)は一覧に出ない
 - H.264 配信は NVIDIA の GPU(NVENC)があれば使う。なければ Windows 標準のエンコーダー
 
 ## ▶️ 起動
@@ -33,7 +34,7 @@ dotnet run --project src/CameraTool.WebStream
 | キー | 内容 | 既定値 |
 |:--|:--|:--|
 | `Camera:Name` | デバイス名。空なら先頭のデバイス | `ELECOM 2MP Webcam` |
-| `Camera:Format` | `Yuy2` / `Nv12` | `Yuy2` |
+| `Camera:Format` | `Yuy2` / `Nv12` / `Bgra8`。それ以外だと起動しない | `Yuy2` |
 | `Camera:Width` / `Height` / `Fps` | 解像度とフレームレート | `640` / `480` / `30` |
 | `Camera:Conversion` | `Software`: ImageConverter で BGRA に変換 / `Reader`: MediaFrameReader が変換 | `Software` |
 | `Display:UpdateMode` | `Immediate`: フレーム到着時に更新 / `Rendering`: CompositionTarget.Rendering で更新 | `Immediate` |
@@ -61,6 +62,7 @@ dotnet run --project src/CameraTool.WebStream
 | キー | 内容 | 既定値 |
 |:--|:--|:--|
 | `Urls` | 待ち受けるアドレス | `http://localhost:5080` |
+| `AllowedHosts` | 受け付けるホスト名(`;` 区切り)。ほかの PC から開くときは、その URL の名前か IP アドレスを足す | `localhost;127.0.0.1;[::1]` |
 | `Camera:Name` / `Format` / `Width` / `Height` / `Fps` | FaceViewer と同じ。`Format` が `Yuy2` / `Nv12` 以外だと起動しない | `ELECOM 2MP Webcam` / `Yuy2` / `640` / `480` / `30` |
 | `Stream:Quality` | JPEG の品質(1〜100) | `80` |
 | `H264:Enable` | H.264 の配信(`/ws-h264`)の ON/OFF。エンコーダーはクライアントがいる間だけ動く | `true` |

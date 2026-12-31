@@ -27,6 +27,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Error, Message = "Unknown exception.")]
     public static partial void ErrorUnknownException(this ILogger logger, Exception ex);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stop timed out.")]
+    public static partial void WarnStopTimeout(this ILogger logger, Exception ex);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Unobserved task exception.")]
     public static partial void ErrorUnobservedTaskException(this ILogger logger, Exception ex);
 
@@ -37,6 +40,9 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera not found. name=[{name}]")]
     public static partial void WarnCameraNotFound(this ILogger logger, string name);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera not available. device=[{device}], message=[{message}]")]
+    public static partial void WarnCameraUnavailable(this ILogger logger, string device, string message);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Camera format not supported. device=[{device}], format=[{format}]")]
     public static partial void WarnCameraFormatNotFound(this ILogger logger, string device, string format);
@@ -56,6 +62,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Error, Message = "Camera failed. message=[{message}], code=[0x{code:X8}]")]
     public static partial void ErrorCameraFailed(this ILogger logger, string message, uint code);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Frame handler failed.")]
+    public static partial void ErrorFrameHandlerFailed(this ILogger logger, Exception ex);
+
     // Detection
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Face detector loaded. model=[{model}], input=[{width}x{height}], elapsed=[{elapsed:F1}ms]")]
@@ -64,11 +73,17 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Error, Message = "Face detector load failed. model=[{model}]")]
     public static partial void ErrorFaceDetectorLoadFailed(this ILogger logger, Exception ex, string model);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Face detection failed.")]
+    public static partial void ErrorFaceDetectionFailed(this ILogger logger, Exception ex);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Object detector loaded. model=[{model}], input=[{width}x{height}], elapsed=[{elapsed:F1}ms]")]
     public static partial void InfoObjectDetectorLoaded(this ILogger logger, string model, int width, int height, double elapsed);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Object detector load failed. model=[{model}]")]
     public static partial void ErrorObjectDetectorLoadFailed(this ILogger logger, Exception ex, string model);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Object detection failed.")]
+    public static partial void ErrorObjectDetectionFailed(this ILogger logger, Exception ex);
 
     // Area
 

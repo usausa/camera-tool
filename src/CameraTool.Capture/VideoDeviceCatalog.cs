@@ -18,10 +18,10 @@ public static class VideoDeviceCatalog
                 continue;
             }
 
-            var formats = await GetFormatsAsync(group).ConfigureAwait(false);
-            if (formats.Count > 0)
+            var device = await GetDeviceAsync(group).ConfigureAwait(false);
+            if ((device.Formats.Count > 0) || (device.ErrorMessage is not null))
             {
-                devices.Add(new VideoDevice(group.Id, group.DisplayName, formats));
+                devices.Add(device);
             }
         }
 
@@ -31,7 +31,7 @@ public static class VideoDeviceCatalog
     internal static bool IsColorCamera(IReadOnlyCollection<MediaFrameSourceKind> kinds) =>
         kinds.Contains(MediaFrameSourceKind.Color) && kinds.All(static x => x is MediaFrameSourceKind.Color or MediaFrameSourceKind.Custom);
 
-    private static async Task<IReadOnlyList<VideoFormat>> GetFormatsAsync(MediaFrameSourceGroup group)
+    private static async Task<VideoDevice> GetDeviceAsync(MediaFrameSourceGroup group)
     {
         using var capture = new MediaCapture();
         try
@@ -46,24 +46,21 @@ public static class VideoDeviceCatalog
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
         {
-            return [];
+            return new VideoDevice(group.Id, group.DisplayName, []) { ErrorMessage = ex.Message };
         }
 
         var source = capture.FrameSources.Values.FirstOrDefault(static x => x.Info.SourceKind == MediaFrameSourceKind.Color);
-        if (source is null)
-        {
-            return [];
-        }
-
-        return
-        [
-            .. source.SupportedFormats
-                .Select(FormatHelper.ToVideoFormat)
-                .Where(static x => x.PixelFormat != VideoPixelFormat.Unknown)
-                .Distinct()
-                .OrderBy(static x => x.PixelFormat)
-                .ThenBy(static x => x.Width * x.Height)
-                .ThenBy(static x => x.FrameRate)
-        ];
+        return new VideoDevice(group.Id, group.DisplayName, source is null ? [] : GetFormats(source));
     }
+
+    private static IReadOnlyList<VideoFormat> GetFormats(MediaFrameSource source) =>
+    [
+        .. source.SupportedFormats
+            .Select(FormatHelper.ToVideoFormat)
+            .Where(static x => x.PixelFormat != VideoPixelFormat.Unknown)
+            .Distinct()
+            .OrderBy(static x => x.PixelFormat)
+            .ThenBy(static x => x.Width * x.Height)
+            .ThenBy(static x => x.FrameRate)
+    ];
 }

@@ -8,6 +8,7 @@ public sealed class CameraSettings
     // Empty: first device
     public string Name { get; set; } = string.Empty;
 
+    [AllowedValues(VideoPixelFormat.Yuy2, VideoPixelFormat.Nv12, VideoPixelFormat.Bgra8)]
     public VideoPixelFormat Format { get; set; } = VideoPixelFormat.Yuy2;
 
     [Range(1, 8192)]

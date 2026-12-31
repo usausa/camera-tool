@@ -1,7 +1,6 @@
 namespace CameraTool.FaceViewer.Services;
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 using CameraTool.Capture;
 using CameraTool.FaceViewer.Settings;
@@ -30,6 +29,8 @@ public sealed class VideoSource : IHostedService, IDisposable
     private Task? startupTask;
 
     private long capturedFrames;
+
+    private bool handlerFailed;
 
     public event EventHandler? StateChanged;
 
@@ -82,10 +83,10 @@ public sealed class VideoSource : IHostedService, IDisposable
     {
         if (startupTask is not null)
         {
-            await startupTask.ConfigureAwait(false);
+            await startupTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await StopCaptureAsync().ConfigureAwait(false);
+        await StopCaptureAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task StartupAsync()
@@ -93,12 +94,19 @@ public sealed class VideoSource : IHostedService, IDisposable
         await RefreshAsync().ConfigureAwait(false);
 
         var device = String.IsNullOrEmpty(settings.Name)
-            ? (Devices.Count > 0 ? Devices[0] : null)
+            ? (Devices.FirstOrDefault(static x => x.ErrorMessage is null) ?? (Devices.Count > 0 ? Devices[0] : null))
             : Devices.FirstOrDefault(x => String.Equals(x.Name, settings.Name, StringComparison.OrdinalIgnoreCase));
         if (device is null)
         {
             log.WarnCameraNotFound(settings.Name);
             ErrorMessage = "Camera not found.";
+            RaiseStateChanged();
+            return;
+        }
+
+        if (device.ErrorMessage is not null)
+        {
+            ErrorMessage = device.ErrorMessage;
             RaiseStateChanged();
             return;
         }
@@ -136,16 +144,25 @@ public sealed class VideoSource : IHostedService, IDisposable
 
     public async Task RefreshAsync()
     {
+#pragma warning disable CA1031
         try
         {
             Devices = await VideoDeviceCatalog.GetDevicesAsync().ConfigureAwait(false);
             log.InfoCameraDevices(Devices.Count);
+            foreach (var device in Devices)
+            {
+                if (device.ErrorMessage is not null)
+                {
+                    log.WarnCameraUnavailable(device.Name, device.ErrorMessage);
+                }
+            }
         }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             log.ErrorCameraEnumerationFailed(ex);
             ErrorMessage = ex.Message;
         }
+#pragma warning restore CA1031
 
         RaiseStateChanged();
     }
@@ -160,21 +177,23 @@ public sealed class VideoSource : IHostedService, IDisposable
             var video = new VideoCapture(device.Id);
             video.FrameCaptured += OnFrameCaptured;
             video.Failed += OnFailed;
+#pragma warning disable CA1031
             try
             {
                 await video.OpenAsync(format, conversion == FrameConversion.Reader ? VideoPixelFormat.Bgra8 : VideoPixelFormat.Unknown).ConfigureAwait(false);
                 await video.StartAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex)
             {
+                log.ErrorCameraStartFailed(ex, device.Name, format.ToString());
+                ErrorMessage = ex.Message;
+
                 video.FrameCaptured -= OnFrameCaptured;
                 video.Failed -= OnFailed;
                 await video.DisposeAsync().ConfigureAwait(false);
-
-                log.ErrorCameraStartFailed(ex, device.Name, format.ToString());
-                ErrorMessage = ex.Message;
                 return;
             }
+#pragma warning restore CA1031
 
             capture = video;
             Device = device;
@@ -208,16 +227,16 @@ public sealed class VideoSource : IHostedService, IDisposable
 
     private async Task StopCaptureCoreAsync()
     {
-        if (capture is null)
+        if (capture is not { } video)
         {
             return;
         }
 
-        capture.FrameCaptured -= OnFrameCaptured;
-        capture.Failed -= OnFailed;
-        await capture.DisposeAsync().ConfigureAwait(false);
         capture = null;
         IsRunning = false;
+        video.FrameCaptured -= OnFrameCaptured;
+        video.Failed -= OnFailed;
+        await video.DisposeAsync().ConfigureAwait(false);
 
         log.InfoCameraStopped();
     }
@@ -255,7 +274,31 @@ public sealed class VideoSource : IHostedService, IDisposable
         captureLatency.Add(frame.ArrivalTime - frame.CaptureTime);
         Interlocked.Increment(ref capturedFrames);
 
-        FrameCaptured?.Invoke(this, e);
+        RaiseFrameCaptured(e);
+    }
+
+    private void RaiseFrameCaptured(FrameCapturedEventArgs e)
+    {
+        var failed = false;
+        foreach (var handler in Delegate.EnumerateInvocationList(FrameCaptured))
+        {
+#pragma warning disable CA1031
+            try
+            {
+                handler(this, e);
+            }
+            catch (Exception ex)
+            {
+                failed = true;
+                if (!handlerFailed)
+                {
+                    log.ErrorFrameHandlerFailed(ex);
+                }
+            }
+#pragma warning restore CA1031
+        }
+
+        handlerFailed = failed;
     }
 
     private static bool WriteFrame(in FrameBuffer frame, FrameSlot slot)
