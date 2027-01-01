@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CameraTool.WebStream.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageReference Include="Serilog.Enrichers.Thread" Version="4.0.0" />
   </ItemGroup>
@@ -12,10 +16,6 @@
   <ItemGroup>
     <ProjectReference Include="..\CameraTool.Capture\CameraTool.Capture.csproj" />
     <ProjectReference Include="..\CameraTool.Vision\CameraTool.Vision.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <InternalsVisibleTo Include="CameraTool.WebStream.Tests" />
   </ItemGroup>
 
   <ItemGroup>
